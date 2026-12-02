@@ -1480,9 +1480,12 @@ Widget _barraPestanas() {
           )
         else
           FilledButton.icon(
-            // Entrega directa (sin ventana de confirmación): al tocar se marca
-            // como entregado y se refresca la lista al instante.
+            // Confirmación de seguridad ANTES de entregar: si se presiona por
+            // error, el usuario puede devolverse (decisión del propietario:
+            // la ventana de confirmación NO debe eliminarse).
             onPressed: () async {
+              final ok = await _dialogConfirm('¿Marcar como entregado?');
+              if (ok != true) return;
               final r = await ApiClient.entregarPedido(p['id'] as int);
               // En éxito el endpoint devuelve el pedido completo (sin campo
               // `message`), así que NO mostramos el texto genérico "No se pudo
