@@ -1012,8 +1012,15 @@ class ApiClient {
     return _postAuth('/pedidos/$id/items', {'items': items});
   }
 
-  static Future<PostResult> cobrarPedido(int id, int? idFormaPago) async {
-    return _postAuth('/pedidos/$id/cobrar', {'id_forma_pago': idFormaPago});
+  static Future<PostResult> cobrarPedido(int id, int? idFormaPago,
+      {List<Map<String, dynamic>>? pagos}) async {
+    final body = <String, dynamic>{};
+    if (pagos != null && pagos.isNotEmpty) {
+      body['pagos'] = pagos;
+    } else {
+      body['id_forma_pago'] = idFormaPago;
+    }
+    return _postAuth('/pedidos/$id/cobrar', body);
   }
 
   static Future<PostResult> entregarPedido(int id) async {

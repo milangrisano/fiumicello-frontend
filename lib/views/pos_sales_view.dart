@@ -554,73 +554,577 @@ class _PosSalesViewState extends State<PosSalesView> {
     final propinaCtrl = TextEditingController();
     final entregaCtrl = TextEditingController();
     final monto = montoMostrar ?? _totalComanda;
-    final confirmado = await showDialog<bool>(
+    
+    // Estado para división de cuenta
+    bool dividiendo = false;
+    int modoDivision = 0; // 0 = montos, 1 = items
+    List<_PartePago> partes = [];
+    List<Map<String, dynamic>> itemsOriginales = [];
+    
+    // Selección temporal de ítems para modo por ítems
+    Set<String> _itemsSeleccionados = {};
+    
+    // Cargar items del pedido para modo por ítems
+    Future<void> _cargarItemsPedido() async {
+      final r = await ApiClient.obtenerPedido(pedidoId);
+      if (r.ok && r.data != null) {
+        final data = r.data!;
+        itemsOriginales = (data['items'] as List? ?? []).cast<Map<String, dynamic>>();
+      }
+    }
+    
+    // Helpers
+    bool _esEfectivo(int? idForma) {
+      for (final f in formasActivas) {
+        if ((f['id'] as int?) == idForma) {
+          return (f['nombre'] ?? '').toString().toLowerCase() == 'efectivo';
+        }
+      }
+      return false;
+    }
+    
+    double _sumaPartes() {
+      double s = 0;
+      for (final p in partes) s += p.monto;
+      return s;
+    }
+    
+    String _claveItem(Map<String, dynamic> it) => '${it['id_producto'] ?? it['id']}|${it['tamanio'] ?? ''}';
+    
+    List<Map<String, dynamic>> _itemsRestantes() {
+      final asignados = <String>{};
+      for (final p in partes) {
+        for (final it in p.items) {
+          asignados.add(_claveItem(it));
+        }
+      }
+      return itemsOriginales.where((it) => !asignados.contains(_claveItem(it))).toList();
+    }
+    
+    Future<void> _iniciarDivisionMontos() async {
+      // Iniciar con una parte por defecto = total
+      partes = [_PartePago(monto: monto, idFormaPago: formaSel)];
+      dividiendo = true;
+      modoDivision = 0;
+    }
+    
+    Future<void> _iniciarDivisionItems() async {
+      if (itemsOriginales.isEmpty) {
+        await _cargarItemsPedido();
+      }
+      if (itemsOriginales.isEmpty) {
+        _snack('No se pudieron cargar los ítems del pedido.');
+        return;
+      }
+      partes = [];
+      _itemsSeleccionados.clear();
+      dividiendo = true;
+      modoDivision = 1;
+    }
+    
+    void _agregarParte() {
+      partes.add(_PartePago(monto: 0, idFormaPago: formasActivas.isNotEmpty ? formasActivas.first['id'] as int? : null));
+    }
+    
+    void _quitarParte(int index) {
+      if (partes.length > 1) {
+        partes.removeAt(index);
+      }
+    }
+    
+    void _crearParteDesdeSeleccion() {
+      if (_itemsSeleccionados.isEmpty) return;
+      final seleccionados = itemsOriginales.where((it) => _itemsSeleccionados.contains(_claveItem(it))).toList();
+      double suma = 0;
+      for (final it in seleccionados) {
+        suma += numVal(it['subtotal'] ?? it['precio_unitario'] ?? 0) * (it['cantidad'] as int? ?? 1);
+      }
+      partes.add(_PartePago(
+        monto: suma,
+        idFormaPago: formasActivas.isNotEmpty ? formasActivas.first['id'] as int? : null,
+        items: seleccionados,
+      ));
+      _itemsSeleccionados.clear();
+    }
+    
+    Future<void> _confirmarDivision(BuildContext dialogCtx) async {
+      final suma = _sumaPartes();
+      final propina = double.tryParse(propinaCtrl.text.replaceAll(',', '.')) ?? 0;
+      
+      // Validar que la suma de partes cubra el total (sin propina, la propina se maneja aparte como hoy)
+      if ((suma - monto).abs() > 0.01) {
+        _snack('La suma de las partes ($suma) debe igualar el total ($monto).');
+        return;
+      }
+      
+      // Validar que todas las partes tengan medio de pago
+      for (final p in partes) {
+        if (p.idFormaPago == null) {
+          _snack('Todas las partes deben tener un medio de pago.');
+          return;
+        }
+        if (_esEfectivo(p.idFormaPago) && p.entrega < p.monto) {
+          _snack('En efectivo, lo recibido debe ser >= al monto de la parte.');
+          return;
+        }
+      }
+      
+      // Preparar pagos para la API
+      final pagos = partes.map((p) => {
+        'monto': p.monto,
+        'id_forma_pago': p.idFormaPago,
+      }).toList();
+      
+      Navigator.pop(dialogCtx, {'pagos': pagos, 'propina': propina});
+    }
+
+    final confirmado = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Pagar'),
-        content: StatefulBuilder(builder: (ctx, setStateDlg) {
-          // ¿La forma de pago elegida es Efectivo? (por nombre, robusto).
-          bool esEfectivo = false;
-          for (final f in formasActivas) {
-            if ((f['id'] as int?) == formaSel) {
-              esEfectivo = (f['nombre'] ?? '').toString().toLowerCase() == 'efectivo';
-              break;
-            }
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDlg) {
+          // Si no está dividiendo, mostrar vista normal con botón "Dividir cuenta"
+          if (!dividiendo) {
+            return AlertDialog(
+              title: const Text('Pagar'),
+              content: StatefulBuilder(builder: (ctx, setStateDlg2) {
+                // Re-evaluar esEfectivo cuando cambia formaSel
+                bool esEfectivoInner = _esEfectivo(formaSel);
+                final propinaInner = double.tryParse(propinaCtrl.text.replaceAll(',', '.')) ?? 0;
+                final aPagarInner = monto + propinaInner;
+                final recibidoInner = double.tryParse(entregaCtrl.text.replaceAll(',', '.')) ?? 0;
+                final cambioInner = recibidoInner - aPagarInner;
+                final cobrableInner = !esEfectivoInner || recibidoInner >= aPagarInner;
+                
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Total: ${money(monto)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int?>(
+                            initialValue: formaSel,
+                            decoration: const InputDecoration(labelText: 'Medio de pago', border: OutlineInputBorder(), isDense: true),
+                            items: [for (final f in formasActivas) DropdownMenuItem(value: f['id'] as int, child: Text(f['nombre'] ?? ''))],
+                            onChanged: (v) => setStateDlg2(() => formaSel = v),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.call_split),
+                          tooltip: 'Dividir cuenta',
+                          onPressed: () async {
+                            final modo = await showDialog<int>(
+                              context: ctx,
+                              builder: (c) => AlertDialog(
+                                title: const Text('Dividir cuenta'),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ListTile(
+                                      leading: const Icon(Icons.attach_money),
+                                      title: const Text('Por montos libres'),
+                                      subtitle: const Text('Ingrese montos y medio de pago por parte'),
+                                      onTap: () => Navigator.pop(c, 0),
+                                    ),
+                                    ListTile(
+                                      leading: const Icon(Icons.receipt_long),
+                                      title: const Text('Por ítems consumidos'),
+                                      subtitle: const Text('Seleccione ítems para cada cliente'),
+                                      onTap: () => Navigator.pop(c, 1),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                            if (modo == 0) {
+                              await _iniciarDivisionMontos();
+                              setStateDlg(() {});
+                            } else if (modo == 1) {
+                              await _iniciarDivisionItems();
+                              setStateDlg(() {});
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: propinaCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setStateDlg2(() {}),
+                      decoration: const InputDecoration(labelText: 'Propina (opcional)', border: OutlineInputBorder(), isDense: true),
+                    ),
+                    if (esEfectivoInner) ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: entregaCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setStateDlg2(() {}),
+                        decoration: const InputDecoration(labelText: 'Con cuánto paga el cliente', prefixText: '\$', border: OutlineInputBorder(), isDense: true),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('A pagar (total + propina): ${money(aPagarInner)}', style: const TextStyle(fontSize: 13)),
+                      if (recibidoInner > 0 && cambioInner >= 0)
+                        Text('Cambio a devolver: ${money(cambioInner)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary))
+                      else if (recibidoInner > 0 && cambioInner < 0)
+                        Text('Falta dinero: ${money(-cambioInner)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
+                    ],
+                    const SizedBox(height: 12),
+                    Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: cobrableInner ? () => Navigator.pop(ctx, {'pagos': null, 'propina': propinaInner}) : null,
+                        child: const Text('Cobrar'),
+                      ),
+                    ])),
+                  ],
+                );
+              }),
+            );
           }
-          final propina = double.tryParse(propinaCtrl.text.replaceAll(',', '.')) ?? 0;
-          final aPagar = monto + propina;
-          final recibido = double.tryParse(entregaCtrl.text.replaceAll(',', '.')) ?? 0;
-          final cambio = recibido - aPagar;
-          final cobrable = !esEfectivo || recibido >= aPagar;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Total: ${money(monto)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int?>(
-                initialValue: formaSel,
-                decoration: const InputDecoration(labelText: 'Medio de pago', border: OutlineInputBorder(), isDense: true),
-                items: [for (final f in formasActivas) DropdownMenuItem(value: f['id'] as int, child: Text(f['nombre'] ?? ''))],
-                onChanged: (v) => setStateDlg(() => formaSel = v),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: propinaCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Propina (opcional)', border: OutlineInputBorder(), isDense: true),
-              ),
-              // Solo en efectivo: cuánto entrega el cliente y el cambio a devolver.
-              if (esEfectivo) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: entregaCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) => setStateDlg(() {}),
-                  decoration: const InputDecoration(labelText: 'Con cuánto paga el cliente', prefixText: '\$', border: OutlineInputBorder(), isDense: true),
+          
+          // --- VISTA DIVIDIENDO ---
+          final suma = _sumaPartes();
+          final resta = monto - suma;
+          
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Text('Dividir cuenta'),
+                const Spacer(),
+                TextButton.icon(
+                  icon: const Icon(Icons.close),
+                  label: const Text('Volver'),
+                  onPressed: () => setStateDlg(() => dividiendo = false),
                 ),
-                SizedBox(height: 4),
-                Text('A pagar (total + propina): ${money(aPagar)}', style: const TextStyle(fontSize: 13)),
-                if (recibido > 0 && cambio >= 0)
-                  Text('Cambio a devolver: ${money(cambio)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary))
-                else if (recibido > 0 && cambio < 0)
-                  Text('Falta dinero: ${money(-cambio)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
               ],
-              const SizedBox(height: 12),
-              Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: cobrable ? () => Navigator.pop(ctx, true) : null,
-                  child: const Text('Cobrar'),
-                ),
-              ])),
-            ],
+            ),
+            content: SizedBox(
+              width: 500,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Total a cubrir: ${money(monto)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  const SizedBox(height: 8),
+                  // Selector de modo
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('Por montos'), icon: Icon(Icons.attach_money)),
+                      ButtonSegment(value: 1, label: Text('Por ítems'), icon: Icon(Icons.receipt_long)),
+                    ],
+                    selected: {modoDivision},
+                    onSelectionChanged: (s) async {
+                      if (s.first != modoDivision) {
+                        modoDivision = s.first;
+                        if (modoDivision == 1 && itemsOriginales.isEmpty) {
+                          await _cargarItemsPedido();
+                        }
+                        // Reset partes al cambiar modo
+                        if (modoDivision == 0) {
+                          partes = [_PartePago(monto: monto, idFormaPago: formaSel)];
+                        } else {
+                          partes = [];
+                        }
+                        setStateDlg(() {});
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  // Balance en vivo
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Suma de partes: ${money(suma)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          resta == 0
+                              ? '¡Cuadrado!'
+                              : (resta > 0 ? 'Falta asignar: ${money(resta)}' : 'Exceso: ${money(-resta)}'),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: resta == 0
+                                ? Colors.green
+                                : (resta > 0 ? Colors.orange : Colors.red),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (modoDivision == 0) ...[
+                    // MODO A: POR MONTOS
+                    const Text('Partes (monto + medio de pago):', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    ...partes.asMap().entries.map((e) {
+                      final i = e.key;
+                      final p = e.value;
+                      final esEfectivoParte = _esEfectivo(p.idFormaPago);
+                      final cambioParte = p.entrega - p.monto;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: p.montoCtrl,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(labelText: 'Monto', border: OutlineInputBorder(), isDense: true, prefixText: '\$'),
+                                      onChanged: (v) {
+                                        p.monto = double.tryParse(v.replaceAll(',', '.')) ?? 0;
+                                        setStateDlg(() {});
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: DropdownButtonFormField<int?>(
+                                      initialValue: p.idFormaPago,
+                                      decoration: const InputDecoration(labelText: 'Medio de pago', border: OutlineInputBorder(), isDense: true),
+                                      items: [for (final f in formasActivas) DropdownMenuItem(value: f['id'] as int, child: Text(f['nombre'] ?? ''))],
+                                      onChanged: (v) {
+                                        p.idFormaPago = v;
+                                        setStateDlg(() {});
+                                      },
+                                    ),
+                                  ),
+                                  if (partes.length > 1) ...[
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                      icon: const Icon(Icons.remove_circle, color: Colors.red),
+                                      onPressed: () {
+                                        _quitarParte(i);
+                                        setStateDlg(() {});
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              if (esEfectivoParte) ...[
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: p.entregaCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: const InputDecoration(labelText: 'Con cuánto paga', border: OutlineInputBorder(), isDense: true, prefixText: '\$'),
+                                  onChanged: (v) {
+                                    p.entrega = double.tryParse(v.replaceAll(',', '.')) ?? 0;
+                                    setStateDlg(() {});
+                                  },
+                                ),
+                                const SizedBox(height: 4),
+                                if (p.entrega > 0 && cambioParte >= 0)
+                                  Text('Cambio: ${money(cambioParte)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary))
+                                else if (p.entrega > 0 && cambioParte < 0)
+                                  Text('Falta dinero: ${money(-cambioParte)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.add),
+                        label: const Text('+ Agregar parte'),
+                        onPressed: () {
+                          _agregarParte();
+                          setStateDlg(() {});
+                        },
+                      ),
+                    ),
+                  ] else ...[
+                    // MODO B: POR ÍTEMS
+                    const Text('Seleccione ítems para la parte actual:', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 8),
+                    if (itemsOriginales.isEmpty)
+                      const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+                    else ...[
+                      // Mostrar items restantes (no asignados) con checkboxes
+                      ..._itemsRestantes().map((it) {
+                        final clave = _claveItem(it);
+                        final seleccionado = _itemsSeleccionados.contains(clave);
+                        return CheckboxListTile(
+                          value: seleccionado,
+                          title: Text('${it['nombre']} ${it['tamanio'] != null ? '(${it['tamanio']})' : ''} ×${it['cantidad']}'),
+                          subtitle: Text('Subtotal: ${money(numVal(it['subtotal'] ?? it['precio_unitario'] ?? 0))}'),
+                          onChanged: (v) {
+                            setStateDlg(() {
+                              if (v == true) {
+                                _itemsSeleccionados.add(clave);
+                              } else {
+                                _itemsSeleccionados.remove(clave);
+                              }
+                            });
+                          },
+                        );
+                      }),
+                      if (_itemsSeleccionados.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton.icon(
+                            icon: const Icon(Icons.add),
+                            label: const Text('Crear parte con selección'),
+                            onPressed: () {
+                              _crearParteDesdeSeleccion();
+                              setStateDlg(() {});
+                            },
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      // Partes creadas
+                      if (partes.isNotEmpty) ...[
+                        const Text('Partes creadas:', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ...partes.asMap().entries.map((e) {
+                          final i = e.key;
+                          final p = e.value;
+                          final esEfectivoParte = _esEfectivo(p.idFormaPago);
+                          final cambioParte = p.entrega - p.monto;
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text('Monto (suma de ítems): ${money(p.monto)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 4),
+                                  Wrap(
+                                    spacing: 4,
+                                    runSpacing: 2,
+                                    children: p.items.map((it) => Chip(
+                                      label: Text('${it['nombre']} ×${it['cantidad']}', style: const TextStyle(fontSize: 11)),
+                                      visualDensity: VisualDensity.compact,
+                                    )).toList(),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  DropdownButtonFormField<int?>(
+                                    initialValue: p.idFormaPago,
+                                    decoration: const InputDecoration(labelText: 'Medio de pago', border: OutlineInputBorder(), isDense: true),
+                                    items: [for (final f in formasActivas) DropdownMenuItem(value: f['id'] as int, child: Text(f['nombre'] ?? ''))],
+                                    onChanged: (v) {
+                                      p.idFormaPago = v;
+                                      setStateDlg(() {});
+                                    },
+                                  ),
+                                  if (esEfectivoParte) ...[
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: p.entregaCtrl,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(labelText: 'Con cuánto paga', border: OutlineInputBorder(), isDense: true, prefixText: '\$'),
+                                      onChanged: (v) {
+                                        p.entrega = double.tryParse(v.replaceAll(',', '.')) ?? 0;
+                                        setStateDlg(() {});
+                                      },
+                                    ),
+                                    const SizedBox(height: 4),
+                                    if (p.entrega > 0 && cambioParte >= 0)
+                                      Text('Cambio: ${money(cambioParte)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary))
+                                    else if (p.entrega > 0 && cambioParte < 0)
+                                      Text('Falta dinero: ${money(-cambioParte)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
+                                  ],
+                                  if (partes.length > 1) ...[
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: IconButton(
+                                        icon: const Icon(Icons.delete, color: Colors.red),
+                                        onPressed: () {
+                                          _quitarParte(i);
+                                          setStateDlg(() {});
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.add),
+                            label: const Text('Nueva parte vacía'),
+                            onPressed: () {
+                              _agregarParte();
+                              setStateDlg(() {});
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            icon: const Icon(Icons.auto_fix_high),
+                            label: const Text('Repartir resto'),
+                            onPressed: () {
+                              // Asignar items restantes a una nueva parte
+                              final restantes = _itemsRestantes();
+                              if (restantes.isNotEmpty) {
+                                double sumaRestante = 0;
+                                for (final it in restantes) {
+                                  sumaRestante += numVal(it['subtotal'] ?? it['precio_unitario'] ?? 0) * (it['cantidad'] as int? ?? 1);
+                                }
+                                partes.add(_PartePago(
+                                  monto: sumaRestante,
+                                  idFormaPago: formasActivas.isNotEmpty ? formasActivas.first['id'] as int? : null,
+                                  items: List.from(restantes),
+                                ));
+                                setStateDlg(() {});
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: propinaCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setStateDlg(() {}),
+                    decoration: const InputDecoration(labelText: 'Propina (opcional)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 12),
+                  Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    TextButton(onPressed: () => setStateDlg(() => dividiendo = false), child: const Text('Cancelar')),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: (resta == 0 && partes.isNotEmpty && partes.every((p) => p.idFormaPago != null && (!_esEfectivo(p.idFormaPago) || p.entrega >= p.monto)))
+                          ? () => _confirmarDivision(ctx)
+                          : null,
+                      child: const Text('Cobrar dividido'),
+                    ),
+                  ])),
+                ],
+              ),
+            ),
           );
-        }),
+        },
       ),
     );
-    if (confirmado != true) {
+    
+    if (confirmado == null) {
       // Canceló el pago: la comanda ya se creó y está en cocina (pendiente de cobro).
       _snack('Comanda enviada a cocina (cobro pendiente).');
       _limpiarComanda();
@@ -628,11 +1132,14 @@ class _PosSalesViewState extends State<PosSalesView> {
       return;
     }
     if (!mounted) return;
-    // Cobrar el pedido con el medio elegido.
+    
+    final pagos = confirmado['pagos'] as List<Map<String, dynamic>>?;
+    final propina = (confirmado['propina'] as double?) ?? 0;
+    
+    // Cobrar el pedido
     setState(() {});
-    final r = await ApiClient.cobrarPedido(pedidoId, formaSel);
+    final r = await ApiClient.cobrarPedido(pedidoId, null, pagos: pagos);
     // Registrar propina si se indicó y el cobro fue exitoso.
-    final propina = double.tryParse(propinaCtrl.text.trim().replaceAll(',', '.')) ?? 0;
     if (r.ok && propina > 0) {
       final hoy = DateTime.now().toIso8601String().split('T').first;
       await ApiClient.cajaPagarPropina(hoy, propina, 0, null, null, 'Propina de comanda');
@@ -1589,4 +2096,27 @@ class _MotivoAnulacion {
 class _EscenarioSel {
   String esc;
   _EscenarioSel(this.esc);
+}
+
+/// Representa una parte de un pago dividido.
+class _PartePago {
+  double monto;
+  int? idFormaPago;
+  double entrega;
+  List<Map<String, dynamic>> items;
+  final TextEditingController montoCtrl;
+  final TextEditingController entregaCtrl;
+  
+  _PartePago({
+    required this.monto,
+    this.idFormaPago,
+    this.entrega = 0,
+    this.items = const [],
+  }) : montoCtrl = TextEditingController(text: monto.toStringAsFixed(0)),
+       entregaCtrl = TextEditingController(text: entrega > 0 ? entrega.toStringAsFixed(0) : '');
+       
+  void dispose() {
+    montoCtrl.dispose();
+    entregaCtrl.dispose();
+  }
 }
