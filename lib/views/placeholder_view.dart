@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Reusable placeholder used by modules not yet developed.
 class PlaceholderView extends StatelessWidget {

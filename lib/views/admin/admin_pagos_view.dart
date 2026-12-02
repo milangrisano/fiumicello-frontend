@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/data/api_client.dart';
 
 /// SuperAdmin/Admin panel: payment methods catalog management.
@@ -82,7 +82,7 @@ class _PagosViewState extends State<PagosView> {
 
   Future<void> _toggleActivo(Map<String, dynamic> f) async {
     final nuevo = !((f['activo'] ?? true) as bool);
-    final r = await ApiClient.actualizarFormaPago(
+    await ApiClient.actualizarFormaPago(
       f['id'] as int,
       f['nombre'] ?? '',
       activo: nuevo,

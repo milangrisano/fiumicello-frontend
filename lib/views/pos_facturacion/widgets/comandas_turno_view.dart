@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' show HTMLAnchorElement, document;
 import '../../../core/data/api_client.dart';
 import '../../../core/services/realtime_service.dart';
@@ -155,7 +155,6 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
     if (_modo == 'semana') {
       final hoy = DateTime.now();
       final lunes = hoy.subtract(Duration(days: hoy.weekday - 1));
-      final domingo = lunes.add(const Duration(days: 6));
       return 'semana-${_fmt(lunes)}';
     }
     final hoy = DateTime.now();

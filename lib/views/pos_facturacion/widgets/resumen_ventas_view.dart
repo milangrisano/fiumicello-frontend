@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/data/api_client.dart';
 import '../../../core/utils/formatters.dart';
 
@@ -122,13 +122,13 @@ class _ResumenVentasViewState extends State<ResumenVentasView> {
 
   /// Convierte un valor (Map<Object,Object> de jsonDecode o Map) a Map<String,dyn>.
   Map<String, dynamic> _map(dynamic v) {
-    if (v is Map<String, dynamic>) return v as Map<String, dynamic>;
-    if (v is Map) return Map<String, dynamic>.from(v as Map);
+    if (v is Map<String, dynamic>) return v;
+    if (v is Map) return Map<String, dynamic>.from(v);
     return <String, dynamic>{};
   }
 
   List<dynamic> _list(dynamic v) {
-    if (v is List) return v as List;
+    if (v is List) return v;
     return [];
   }
 
@@ -327,7 +327,6 @@ class _ResumenVentasViewState extends State<ResumenVentasView> {
     final masCant = _map(kpis['mas_vendido_cantidad']);
     final masMonto = _map(kpis['mas_vendido_monto']);
     final semM = _map(kpis['semana_mayor']);
-    final diaM = _map(kpis['dia_mayor']);
     final mesM = _map(kpis['mes_mayor']);
 
     Widget seccion(String titulo, List<Widget> hijos) {

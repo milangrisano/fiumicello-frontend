@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/data/api_client.dart';
-import '../core/app_version.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../navigation/app_titulo.dart';
 import '../core/utils/formatters.dart';
@@ -53,7 +52,6 @@ class _PosSalesViewState extends State<PosSalesView> {
   List<Map<String, dynamic>> _domicilios = [];
 
   bool _loading = true;
-  bool _cobrando = false;
   String? _error;
   String _busqueda = '';
   int? _categoriaSel;
@@ -63,8 +61,6 @@ class _PosSalesViewState extends State<PosSalesView> {
   Map<String, dynamic>? _turno;
   bool _cajaCargando = false;
   bool _dialogAperturaAbierto = false;
-  // Lista de turnos (para consultar turnos anteriores) y el índice seleccionado.
-  List<Map<String, dynamic>> _turnos = [];
 
   @override
   void initState() {
@@ -232,10 +228,10 @@ class _PosSalesViewState extends State<PosSalesView> {
         _snack('Agrega al menos un producto nuevo.');
         return;
       }
-      setState(() => _cobrando = true);
+      setState(() {});
       final r = await ApiClient.agregarItemsPedido(_modoAgregarMesaId!, _itemsComandaJson);
       if (!mounted) return;
-      setState(() => _cobrando = false);
+      setState(() {});
       if (!r.ok) {
         _snack(r.message);
         return;
@@ -399,40 +395,6 @@ class _PosSalesViewState extends State<PosSalesView> {
     setState(() => _escenario = escenario);
   }
 
-  /// Ventana flotante de un solo campo de texto.
-  Future<String?> _dialogTexto({
-    required String titulo,
-    required String etiqueta,
-    required IconData icono,
-    String textoInicial = '',
-    TextInputType? teclado,
-  }) {
-    final ctrl = TextEditingController(text: textoInicial);
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(children: [Icon(icono), const SizedBox(width: 8), Text(titulo)]),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: teclado,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: etiqueta,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Aceptar'),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// Crea el pedido (SIEMPRE entra a cocina, se pague o no). Si `accion ==
   /// 'pagar'` abre la ventana de pago (medio + propina). Si es 'comandar'
   /// solo crea y envía a cocina, sin cobrar.
@@ -449,7 +411,7 @@ class _PosSalesViewState extends State<PosSalesView> {
       _snack('Indique el nombre para el domicilio.');
       return;
     }
-    setState(() => _cobrando = true);
+    setState(() {});
     final body = <String, dynamic>{
       'escenario': _escenario,
       'numero_mesa': _escenario == 'mesa' ? _numeroMesa.trim() : null,
@@ -461,7 +423,7 @@ class _PosSalesViewState extends State<PosSalesView> {
     };
     final r = await ApiClient.crearPedido(body);
     if (!mounted) return;
-    setState(() => _cobrando = false);
+    setState(() {});
     if (!r.ok) {
       _snack(r.message);
       return;
@@ -667,7 +629,7 @@ class _PosSalesViewState extends State<PosSalesView> {
     }
     if (!mounted) return;
     // Cobrar el pedido con el medio elegido.
-    setState(() => _cobrando = true);
+    setState(() {});
     final r = await ApiClient.cobrarPedido(pedidoId, formaSel);
     // Registrar propina si se indicó y el cobro fue exitoso.
     final propina = double.tryParse(propinaCtrl.text.trim().replaceAll(',', '.')) ?? 0;
@@ -676,7 +638,7 @@ class _PosSalesViewState extends State<PosSalesView> {
       await ApiClient.cajaPagarPropina(hoy, propina, 0, null, null, 'Propina de comanda');
     }
     if (!mounted) return;
-    setState(() => _cobrando = false);
+    setState(() {});
     if (!r.ok) {
       _snack(r.message);
       _limpiarComanda();
@@ -697,23 +659,6 @@ class _PosSalesViewState extends State<PosSalesView> {
     return null;
   }
 
-  Future<void> _agregarAMesa(int pedidoId, Map<String, dynamic> item, String? tamanio) async {
-    final nota = await _dialogNota('${item['nombre']} — Nota (opcional)');
-    setState(() => _cobrando = true);
-    final r = await ApiClient.agregarItemsPedido(pedidoId, [
-          {
-            'id_producto': item['id'] as int,
-            'tamanio': tamanio,
-            'cantidad': 1,
-            'nota': (nota != null && nota.trim().isNotEmpty) ? nota : null,
-          }
-        ]);
-    if (!mounted) return;
-    setState(() => _cobrando = false);
-    _snack(r.ok ? 'Producto agregado a la mesa.' : r.message);
-    await _refreshVivos();
-  }
-
   Future<void> _cargarTurno() async {
     final r = await ApiClient.cajaActiva();
     if (!mounted) return;
@@ -730,7 +675,7 @@ class _PosSalesViewState extends State<PosSalesView> {
         final abierto = lista.removeAt(abiertoIdx);
         lista.insert(0, abierto);
       }
-      setState(() => _turnos = lista);
+      setState(() {});
     }
   }
 
@@ -1333,57 +1278,6 @@ Widget _barraPestanas() {
     });
   }
 
-  Future<Map<String, dynamic>?> _dialogElegirProducto(String titulo) async {
-    return showDialog<Map<String, dynamic>?>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(titulo),
-        content: SizedBox(
-          height: 200,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            children: [
-              for (final it in _todosItems())
-                Padding(padding: const EdgeInsets.only(right: 8), child: SizedBox(width: 150, child: _productoMini(it))),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Map<String, dynamic>> _todosItems() =>
-      _categorias.expand((c) => (c['items'] as List? ?? []).cast<Map<String, dynamic>>()).cast<Map<String, dynamic>>().toList();
-
-  Widget _productoMini(Map<String, dynamic> it) {
-    return FilledButton(
-      onPressed: () => Navigator.pop(context, it),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(it['nombre'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          const SizedBox(height: 2),
-          Text(money(it['precio_personal'] ?? it['precio']), style: const TextStyle(fontSize: 11)),
-        ]),
-      ),
-    );
-  }
-
-  Future<String?> _dialogTamanio(Map<String, dynamic> it) async {
-    return showDialog<String?>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(it['nombre'] ?? ''),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: const Text('Personal'), subtitle: Text(money(it['precio_personal'])), onTap: () => Navigator.pop(context, 'personal')),
-          ListTile(title: const Text('Mediana'), subtitle: Text(money(it['precio_mediana'])), onTap: () => Navigator.pop(context, 'mediana')),
-          ListTile(title: const Text('Grande'), subtitle: Text(money(it['precio_grande'])), onTap: () => Navigator.pop(context, 'grande')),
-        ]),
-      ),
-    );
-  }
-
   // ---------- Domicilios (antes "Pedidos por entregar") ----------
   Widget _vistaEntregas() {
     return SingleChildScrollView(
@@ -1665,21 +1559,6 @@ Widget _barraPestanas() {
   }
 
   // ---------- Dialogs ----------
-  Future<String?> _dialogNota(String titulo) async {
-    final c = TextEditingController();
-    return showDialog<String?>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(titulo),
-        content: TextField(controller: c, maxLines: 3, decoration: const InputDecoration(labelText: 'Nota (opcional)', border: OutlineInputBorder())),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, null), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('Aceptar')),
-        ],
-      ),
-    );
-  }
-
   Future<bool?> _dialogConfirm(String msg) async {
     return showDialog<bool?>(
       context: context,
@@ -1694,15 +1573,8 @@ Widget _barraPestanas() {
     );
   }
 
-  Future<void> _gestionarFormas() async {
-    final nombre = await _dialogNota('Nueva forma de pago');
-    if (nombre != null && nombre.trim().isNotEmpty) {
-      final r = await ApiClient.crearFormaPago(nombre.trim());
-      _snack(r.ok ? 'Forma de pago creada.' : r.message);
-      await _load();
-    }
-  }
 }
+
 
 /// Resultado del diálogo de anulación: motivo + contraseña (del aprobador).
 class _MotivoAnulacion {

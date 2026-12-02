@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' show HTMLAnchorElement, document;
 import '../../../core/data/api_client.dart';
 import '../../../core/utils/formatters.dart';

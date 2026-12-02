@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 import '../../core/data/api_client.dart';
 import '../../core/services/realtime_service.dart';
@@ -145,8 +145,8 @@ class _FacturasListState extends State<FacturasList> {
         hasta = _fmt(lunes.add(const Duration(days: 6)));
       }
     }
-    if (desde != null && desde.isNotEmpty) params.add('desde=$desde');
-    if (hasta != null && hasta.isNotEmpty) params.add('hasta=$hasta');
+    if (desde.isNotEmpty) params.add('desde=$desde');
+    if (hasta.isNotEmpty) params.add('hasta=$hasta');
 
     // Texto libre global (# factura / proveedor / concepto).
     final q = _qCtrl.text.trim();
@@ -671,35 +671,6 @@ class _FacturasListState extends State<FacturasList> {
     );
   }
 
-  /// Muestra el documento: imagen a pantalla completa (con zoom), o vista
-  /// previa en ventana si es PDF.
-  void _verImagen(BuildContext context, String archivo) {
-    final url = _archivoUrl(archivo);
-    final esImagen = RegExp(r'\.(jpe?g|png|webp|gif)$', caseSensitive: false)
-        .hasMatch(archivo);
-    if (!esImagen) {
-      // PDF u otro documento: abrir DIRECTO en el visor del navegador (igual que
-      // el botón "Abrir" nativo, sin pantalla intermedia ni iframe). Con
-      // Content-Disposition: inline el navegador renderiza el PDF en su visor.
-      web.window.open(url, '_blank');
-      return;
-    }
-    showDialog<void>(
-      context: context,
-      builder: (_) => Dialog(
-        backgroundColor: Colors.black,
-        child: InteractiveViewer(
-          child: Image.network(url, fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('No se pudo cargar la imagen.',
-                    style: TextStyle(color: Colors.white)),
-              )),
-        ),
-      ),
-    );
-  }
-
   Future<void> _borrar(BuildContext context, dynamic id, String? nombre) async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -884,8 +855,8 @@ class _ComprobantesListState extends State<ComprobantesList> {
         hasta = _fmt(lunes.add(const Duration(days: 6)));
       }
     }
-    if (desde != null && desde.isNotEmpty) params.add('desde=$desde');
-    if (hasta != null && hasta.isNotEmpty) params.add('hasta=$hasta');
+    if (desde.isNotEmpty) params.add('desde=$desde');
+    if (hasta.isNotEmpty) params.add('hasta=$hasta');
     final q = _qCtrl.text.trim();
     if (q.isNotEmpty) params.add('q=${Uri.encodeQueryComponent(q)}');
     final mMin = _montoMinCtrl.text.trim();

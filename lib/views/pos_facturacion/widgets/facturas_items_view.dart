@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/api_client.dart';
 import '../../../core/services/realtime_service.dart';
@@ -551,7 +551,7 @@ class _FacturasItemsViewState extends State<FacturasItemsView> {
 
   double _num(dynamic v) {
     if (v == null) return 0;
-    if (v is num) return (v as num).toDouble();
+    if (v is num) return v.toDouble();
     final n = double.tryParse('$v'.replaceAll(',', '').replaceAll(r'\s', ''));
     return n ?? 0;
   }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A visual 6-box OTP input (one digit per box, auto-advances).
 ///

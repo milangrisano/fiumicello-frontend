@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/data/api_client.dart';
 import '../../../core/utils/formatters.dart';
 
@@ -110,7 +110,7 @@ class _MovimientosCajaViewState extends State<MovimientosCajaView> {
             const SizedBox(height: 8),
             if (_tipo == 'ingreso')
               DropdownButtonFormField<int>(
-                value: _autorizadoPor,
+                initialValue: _autorizadoPor,
                 items: _autorizadores
                     .map<DropdownMenuItem<int>>((a) => DropdownMenuItem(
                           value: a['id'] as int,

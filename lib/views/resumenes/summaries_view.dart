@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:web/web.dart' as web;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/data/api_client.dart';
 import '../../core/utils/formatters.dart';
@@ -175,7 +175,7 @@ class _SummariesViewState extends State<SummariesView> {
     return 0.0;
   }
 
-  List<dynamic> _list(dynamic v) => v is List ? v as List : [];
+  List<dynamic> _list(dynamic v) => v is List ? v : [];
 
   Future<void> _asignarComprobante(Map<String, dynamic> factura) async {
     final comprobantes = _list(_data?['comprobantes_detalle']);
@@ -232,48 +232,6 @@ class _SummariesViewState extends State<SummariesView> {
   }
 
   /// Muestra una ventana emergente con los datos completos de una fila
-  /// (factura o comprobante) cuando la tabla no alcanza a mostrarlos todos.
-  /// Abre el documento de un item (factura/comprobante): imagen → zoom en
-  /// ventana; PDF/otro → abrir directo en el visor del navegador. Reutilizable
-  /// desde el detalle y desde las listas/tablas de asignación.
-  void _verDocumento(BuildContext ctx, Map<String, dynamic> item) {
-    final av = item['archivo_url'];
-    if (av == null) return;
-    final u = Uri.base.resolve(av as String).toString();
-    final esImg = RegExp(r'\.(jpe?g|png|webp|gif)$', caseSensitive: false)
-        .hasMatch(av as String);
-    if (!esImg) {
-      web.window.open(u, '_blank');
-      return;
-    }
-    showDialog<void>(
-      context: ctx,
-      builder: (_) => Dialog(
-        backgroundColor: Colors.black,
-        child: InteractiveViewer(
-          child: Image.network(u, fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('No se pudo cargar la imagen.',
-                    style: TextStyle(color: Colors.white)),
-              )),
-        ),
-      ),
-    );
-  }
-
-  /// Icono 🖼️ de documento (aparece solo si el item tiene archivo_url):
-  /// al tocarlo abre el documento. Usado en listas/tablas de asignación.
-  Widget _iconoDocumento(BuildContext ctx, Map<String, dynamic> item) {
-    if (item['archivo_url'] == null) return SizedBox.shrink();
-    return IconButton(
-      icon: const Icon(Icons.photo, color: Color(0xFF2FB9A6)),
-      tooltip: 'Ver documento',
-      visualDensity: VisualDensity.compact,
-      onPressed: () => _verDocumento(ctx, item),
-    );
-  }
-
   void _verDetalle(Map<String, dynamic> item, String titulo,
       {bool esComprobante = false}) {
     final amarillo = Theme.of(context).colorScheme.onSurface;
@@ -590,8 +548,8 @@ class _SummariesViewState extends State<SummariesView> {
     // Puntos normalizados 0-1 (TL,TR,BR,BL). Si hay esquinas previas, las
     // convertimos a normalizadas; si no, un rectángulo interior (10% margen).
     var x1 = 0.10, y1 = 0.10, x2 = 0.90, y2 = 0.10, x3 = 0.90, y3 = 0.90, x4 = 0.10, y4 = 0.90;
-    if (esquinas != null && esquinas!.length == 8) {
-      final e = esquinas!;
+    if (esquinas != null && esquinas.length == 8) {
+      final e = esquinas;
       x1 = (e[0] / origW).toDouble(); y1 = (e[1] / origH).toDouble();
       x2 = (e[2] / origW).toDouble(); y2 = (e[3] / origH).toDouble();
       x3 = (e[4] / origW).toDouble(); y3 = (e[5] / origH).toDouble();
@@ -1197,7 +1155,6 @@ class _AjustarEsquinasView extends StatefulWidget {
   final void Function() onCancel;
 
   const _AjustarEsquinasView({
-    super.key,
     required this.imgBytes,
     required this.initial,
     required this.onDone,
@@ -1235,7 +1192,6 @@ class _AjustarEsquinasViewState extends State<_AjustarEsquinasView> {
         onPanUpdate: (details) {
           // details.delta = desplazamiento del puntero (px). Convertimos a
           // fracción del área (LayoutBuilder nos dio el tamaño en el build).
-          final dims = _dimsW / _dimsH;
           if (i == 0) { pts[0] = _clamp01(pts[0] + (details.delta.dx / 400)); pts[1] = _clamp01(pts[1] + (details.delta.dy / 400)); }
           else if (i == 1) { pts[2] = _clamp01(pts[2] + (details.delta.dx / 400)); pts[3] = _clamp01(pts[3] + (details.delta.dy / 400)); }
           else if (i == 2) { pts[4] = _clamp01(pts[4] + (details.delta.dx / 400)); pts[5] = _clamp01(pts[5] + (details.delta.dy / 400)); }
@@ -1279,8 +1235,6 @@ class _AjustarEsquinasViewState extends State<_AjustarEsquinasView> {
                   borderRadius: BorderRadius.circular(8),
                   child: LayoutBuilder(
                     builder: (ctx, constraints) {
-                      _dimsW = constraints.maxWidth;
-                      _dimsH = constraints.maxHeight;
                       return Stack(
                         textDirection: TextDirection.ltr,
                         fit: StackFit.expand,
@@ -1324,5 +1278,4 @@ class _AjustarEsquinasViewState extends State<_AjustarEsquinasView> {
       ),
     );
   }
-  double _dimsW = 400, _dimsH = 400;
 }

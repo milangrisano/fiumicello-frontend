@@ -6,7 +6,7 @@
 # base. Bump FLUTTER_VERSION when you want a newer stable.
 FROM debian:bookworm-slim AS flutter-sdk
 
-ARG FLUTTER_VERSION=3.47.2
+ARG FLUTTER_VERSION=3.50.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl ca-certificates xz-utils unzip git bash \

@@ -1090,7 +1090,7 @@ class ApiClient {
     // Devuelve SIEMPRE un texto presentable: el `message` del JSON si existe,
     // o un mensaje genérico. NUNCA el body crudo (JSON completo / HTML de nginx)
     // que ensucia los snackbars y no significa nada para el usuario.
-    if (body == null || body.isEmpty) return 'Error.';
+    if (body.isEmpty) return 'Error.';
     try {
       final d = jsonDecode(body);
       if (d is Map<String, dynamic>) {
