@@ -778,7 +778,17 @@ class _PosSalesViewState extends State<PosSalesView> {
                       TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
                       const SizedBox(width: 8),
                       FilledButton(
-                        onPressed: cobrableInner ? () => Navigator.pop(ctx, {'pagos': null, 'propina': propinaInner}) : null,
+                        // Botón SIEMPRE habilitado: si falta el recibido en
+                        // efectivo, avisa el motivo (regla de Enrique: acción
+                        // bloqueada debe avisar porqué) en vez de deshabilitar
+                        // en silencio.
+                        onPressed: () {
+                          if (!cobrableInner) {
+                            _snack('En efectivo, digita cuánto paga el cliente (recibido).');
+                            return;
+                          }
+                          Navigator.pop(ctx, {'pagos': null, 'propina': propinaInner});
+                        },
                         child: const Text('Cobrar'),
                       ),
                     ])),
@@ -848,12 +858,12 @@ class _PosSalesViewState extends State<PosSalesView> {
                       children: [
                         Text('Suma de partes: ${money(suma)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                         Text(
-                          resta == 0
+                          resta.abs() <= 0.01
                               ? '¡Cuadrado!'
                               : (resta > 0 ? 'Falta asignar: ${money(resta)}' : 'Exceso: ${money(-resta)}'),
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            color: resta == 0
+                            color: resta.abs() <= 0.01
                                 ? Colors.green
                                 : (resta > 0 ? Colors.orange : Colors.red),
                           ),
@@ -1110,9 +1120,13 @@ class _PosSalesViewState extends State<PosSalesView> {
                     TextButton(onPressed: () => setStateDlg(() => dividiendo = false), child: const Text('Cancelar')),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: (resta == 0 && partes.isNotEmpty && partes.every((p) => p.idFormaPago != null && (!_esEfectivo(p.idFormaPago) || p.entrega >= p.monto)))
-                          ? () => _confirmarDivision(ctx)
-                          : null,
+                      // El botón SIEMPRE está habilitado: al presionarlo,
+                      // _confirmarDivision valida con mensajes claros (suma con
+                      // tolerancia, medio de pago, efectivo recibido >= monto).
+                      // Antes se deshabilitaba en silencio (resta == 0 exacto de
+                      // doubles + condiciones) sin explicar al usuario QUÉ falta
+                      // — regla de Enrique: acción bloqueada debe avisar porqué.
+                      onPressed: () => _confirmarDivision(ctx),
                       child: const Text('Cobrar dividido'),
                     ),
                   ])),
