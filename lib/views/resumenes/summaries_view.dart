@@ -660,6 +660,74 @@ class _SummariesViewState extends State<SummariesView> {
     );
   }
 
+  /// Panel \"Ventas por medio de pago\" (REGRESIÓN 0.18.13): desglose agregado
+  /// por medio (efectivo, tarjeta, nequi, ...) del período + detalle de cada
+  /// venta con su medio real (incluida división de cuenta, que puede tener
+  /// varios medios por venta: 'Efectivo + Tarjeta'). Datos del backend
+  /// `contable()`: ventas_por_medio y ventas_detalle.
+  Widget _panelVentasPorMedio(ColorScheme cs, double gap) {
+    final porMedio = _list(_data?['ventas_por_medio']).cast<Map<String, dynamic>>();
+    final ventasDetalle = _list(_data?['ventas_detalle']).cast<Map<String, dynamic>>();
+    final montoVentas = _num(_data?['ventas']?['monto']);
+    final nVentas = _num(_data?['ventas']?['count']).toInt();
+
+    final contenido = <Widget>[
+      const SizedBox(height: 4),
+      // Desglose agregado por medio: Efectivo 50.000 · Tarjeta 30.000 ...
+      if (porMedio.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text('Sin ventas en el período.',
+              style: TextStyle(color: Colors.grey, fontSize: 13)),
+        )
+      else
+        for (final m in porMedio)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('${m['medio'] ?? 'Sin medio'}',
+                      style: const TextStyle(fontSize: 13)),
+                ),
+                Text(money(_num(m['total'])),
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+      const SizedBox(height: 8),
+      const Divider(height: 1),
+      const SizedBox(height: 4),
+      // Detalle por venta (fila: N° factura · medio(s) · total).
+      for (final v in ventasDetalle)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${v['numero_factura'] ?? v['id']} · '
+                  '${v['medios_pago'] ?? v['forma_pago_nombre'] ?? '—'}',
+                  style: const TextStyle(fontSize: 12),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Text(money(_num(v['total'])),
+                  style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+    ];
+
+    return _panel(
+      'Ventas por medio de pago',
+      '${porMedio.length} medio(s) · ${nVentas} ventas · ${money(montoVentas)}',
+      Icons.payments_outlined,
+      contenido,
+    );
+  }
+
   /// Cuerpo de la pestaña "Resumen contable" (el original), con su selector de
   /// periodo, chips y el resumen ventas−facturas.
   Widget _cuerpoResumenContable(BuildContext context) {
@@ -1130,6 +1198,12 @@ class _SummariesViewState extends State<SummariesView> {
       SizedBox(height: gap),
       Divider(color: cs.outlineVariant),
       const SizedBox(height: 4),
+      // Ventas por medio de pago (REGRESIÓN 0.18.13): el resumen contable DEBE
+      // expresar el medio de pago de las ventas (reporte de Enrique). Con la
+      // división de cuenta una venta puede tener varios medios — el backend ya
+      // devuelve ventas_por_medio (agregado) y ventas_detalle (por venta).
+      _panelVentasPorMedio(cs, gap),
+      SizedBox(height: gap),
       _panel('Gastos (facturas de compra)',
           '${facturasDetalle.length} en el período · ${money(facturas)}',
           Icons.receipt_long, [tablaFacturas]),
