@@ -699,7 +699,9 @@ class _SummariesViewState extends State<SummariesView> {
       const SizedBox(height: 8),
       const Divider(height: 1),
       const SizedBox(height: 4),
-      // Detalle por venta (fila: N° factura · medio(s) · total).
+      // Detalle por venta (fila: N° factura · medio(s) con su MONTO · total).
+      // Con división de cuenta, pagos_detalle trae {medio, monto} por parte:
+      // "Efectivo 50.000 + Tarjeta 30.000" (REGRESIÓN 0.18.14).
       for (final v in ventasDetalle)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
@@ -708,7 +710,7 @@ class _SummariesViewState extends State<SummariesView> {
               Expanded(
                 child: Text(
                   '${v['numero_factura'] ?? v['id']} · '
-                  '${v['medios_pago'] ?? v['forma_pago_nombre'] ?? '—'}',
+                  '${_mediosConMonto(v)}',
                   style: const TextStyle(fontSize: 12),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -726,6 +728,28 @@ class _SummariesViewState extends State<SummariesView> {
       Icons.payments_outlined,
       contenido,
     );
+  }
+
+  /// Convierte el detalle de pagos de una venta a texto legible con montos.
+  /// Si la venta tiene pagos_detalle [{medio, monto}] (división de cuenta o
+  /// medio único), muestra "Efectivo 50.000 + Tarjeta 30.000". Si no (venta
+  /// vieja sin detalle), cae al snapshot forma_pago_nombre.
+  String _mediosConMonto(Map<String, dynamic> v) {
+    final pagos = v['pagos_detalle'];
+    if (pagos is List && pagos.isNotEmpty) {
+      return pagos
+          .map((p) {
+            final pm = p is Map ? p : const <String, dynamic>{};
+            final m = pm['medio'] ?? 'Sin medio';
+            final monto = _num(pm['monto']);
+            return '$m ${money(monto)}';
+          })
+          .join(' + ');
+    }
+    final medio = v['medios_pago'] ?? v['forma_pago_nombre'];
+    return medio != null && medio.toString().isNotEmpty
+        ? medio.toString()
+        : '—';
   }
 
   /// Cuerpo de la pestaña "Resumen contable" (el original), con su selector de
