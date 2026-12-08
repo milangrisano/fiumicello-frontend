@@ -560,7 +560,17 @@ class _PosSalesViewState extends State<PosSalesView> {
     int modoDivision = 0; // 0 = montos, 1 = items
     List<_PartePago> partes = [];
     List<Map<String, dynamic>> itemsOriginales = [];
-    
+
+    // Rediseño "por montos" (pago parte a parte, v0.18.x): el cajero elige el
+    // nº de partes con chips (basados en la carta), se dividen y luego cobra
+    // cada parte con su propio botón. La cuenta se cierra con la última parte.
+    bool seleccionandoPartes = true; // muestra los chips para elegir nº de partes
+    int? nPartesElegidas;
+    // Se marca true al cobrar la última parte (Cuenta completada). Así, cuando
+    // el diálogo se cierra con pop(null), el flujo sabe que NO fue cancelación
+    // sino cobro completo (no muestra el mensaje de "cobro pendiente").
+    bool cuentaCompletada = false;
+
     // Selección temporal de ítems para modo por ítems
     Set<String> _itemsSeleccionados = {};
     
@@ -571,6 +581,18 @@ class _PosSalesViewState extends State<PosSalesView> {
         final data = r.data!;
         itemsOriginales = (data['items'] as List? ?? []).cast<Map<String, dynamic>>();
       }
+    }
+
+    // Pagos ya cobrados del pedido (seguimiento al retomar una cuenta a medias).
+    Future<List<dynamic>> _pagosPreviosPedido() async {
+      try {
+        final r = await ApiClient.obtenerPedido(pedidoId);
+        if (r.ok && r.data != null) {
+          final data = r.data!;
+          return (data['pagos'] as List? ?? []).cast<Map<String, dynamic>>();
+        }
+      } catch (_) {}
+      return [];
     }
     
     // Helpers
@@ -602,10 +624,42 @@ class _PosSalesViewState extends State<PosSalesView> {
     }
     
     Future<void> _iniciarDivisionMontos() async {
-      // Iniciar con una parte por defecto = total
-      partes = [_PartePago(monto: monto, idFormaPago: formaSel)];
-      dividiendo = true;
-      modoDivision = 0;
+      // Nuevo flujo (v0.18.x): primero se eligen las N partes con chips, luego
+      // se dividen y se cobran parte a parte. Si el pedido ya trae pagos
+      // (retomar una cuenta a medias), se reconstruyen las partes pagadas.
+      if (itemsOriginales.isEmpty) {
+        await _cargarItemsPedido();
+      }
+      final previos = (await _pagosPreviosPedido()).cast<Map<String, dynamic>>();
+      if (previos.isNotEmpty) {
+        // Retomar: las partes ya cobradas quedan marcadas; resto pendiente.
+        partes = [];
+        double sumado = 0;
+        for (final gp in previos) {
+          final mp = numVal(gp['monto']);
+          partes.add(_PartePago(
+            monto: mp,
+            idFormaPago: gp['id_forma_pago'] as int?,
+            pagada: true,
+          ));
+          sumado += mp;
+        }
+        // Parte pendiente (resto del total).
+        final pend = monto - sumado;
+        if (pend > 0.01) {
+          partes.add(_PartePago(monto: pend, idFormaPago: formaSel, pagada: false));
+        }
+        seleccionandoPartes = false;
+        nPartesElegidas = partes.length;
+        dividiendo = true;
+        modoDivision = 0;
+      } else {
+        // Cuenta nueva: mostrar chips para elegir nº de partes.
+        partes = [];
+        seleccionandoPartes = true;
+        dividiendo = true;
+        modoDivision = 0;
+      }
     }
     
     Future<void> _iniciarDivisionItems() async {
@@ -625,7 +679,88 @@ class _PosSalesViewState extends State<PosSalesView> {
     void _agregarParte() {
       partes.add(_PartePago(monto: 0, idFormaPago: formasActivas.isNotEmpty ? formasActivas.first['id'] as int? : null));
     }
-    
+
+    // Chips de nº de partes según los platos de la comanda: N±1 para que el
+    // cajero no tenga que teclear — siempre 3 chips + el campo para otro.
+    int _nPlatos() {
+      if (itemsOriginales.isEmpty) return 0;
+      int n = 0;
+      for (final it in itemsOriginales) {
+        n += (it['cantidad'] as int? ?? 1);
+      }
+      return n;
+    }
+
+    List<int> _chipsPartes() {
+      final base = _nPlatos();
+      if (base <= 0) return [2, 3, 4];
+      final set = <int>{};
+      for (final v in [base - 1, base, base + 1]) {
+        if (v >= 2) set.add(v);
+      }
+      if (set.isEmpty) set.add(2);
+      return set.toList()..sort();
+    }
+
+    // Divide el total de forma equitativa en N partes (el cajero ajusta montos
+    // a mano después). La división se hace en centavos.
+    void _dividirEnPartes(int n) {
+      partes = [];
+      int totalCent = (monto * 100).round();
+      int resto = totalCent % n;
+      int base = totalCent ~/ n;
+      for (int i = 0; i < n; i++) {
+        final m = (base + (i < resto ? 1 : 0)) / 100;
+        partes.add(_PartePago(monto: m, idFormaPago: formaSel));
+      }
+      seleccionandoPartes = false;
+      nPartesElegidas = n;
+    }
+
+    // Pendiente de las partes no pagadas.
+    double _pendientePartes() {
+      double pagado = 0;
+      for (final p in partes) {
+        if (p.pagada) pagado += p.monto;
+      }
+      return monto - pagado;
+    }
+
+    // Cobra UNA parte (genera movimiento de caja inmediato). Si queda pendiente
+    // el pedido sigue 'abierta' (retomable); se cierra con la última parte.
+    Future<void> _cobrarParte(int index, BuildContext dialogCtx, void Function(void Function()) setDlg) async {
+      final pIndex = index;
+      final parte = partes[pIndex];
+      if (parte.pagada) return;
+      if (parte.monto <= 0) {
+        _snack('La parte debe tener un monto mayor a 0.');
+        return;
+      }
+      if (parte.idFormaPago == null) {
+        _snack('Cada parte debe tener un medio de pago.');
+        return;
+      }
+      if (_esEfectivo(parte.idFormaPago) && parte.entrega < parte.monto) {
+        _snack('En efectivo, lo recibido debe ser >= al monto de la parte.');
+        return;
+      }
+      final r = await ApiClient.pagarPartePedido(pedidoId, parte.monto, parte.idFormaPago);
+      if (!mounted) return;
+      if (!r.ok) {
+        _snack(r.message);
+        return;
+      }
+      // Marcar esta parte como pagada.
+      setDlg(() => partes[pIndex].pagada = true);
+      _snack('Parte pagada. Pendiente: ${money(_pendientePartes())}');
+      await _refreshVivos();
+      if (_pendientePartes() <= 0.01) {
+        // Cuenta completada: el backend ya la cerró con la última parte.
+        cuentaCompletada = true;
+        if (dialogCtx.mounted) Navigator.pop(dialogCtx, null);
+      }
+    }
+
     void _quitarParte(int index) {
       if (partes.length > 1) {
         partes.removeAt(index);
@@ -873,9 +1008,44 @@ class _PosSalesViewState extends State<PosSalesView> {
                   ),
                   const SizedBox(height: 12),
                   if (modoDivision == 0) ...[
-                    // MODO A: POR MONTOS
-                    const Text('Partes (monto + medio de pago):', style: TextStyle(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 8),
+                    // MODO A: POR MONTOS (pago parte a parte, v0.18.x)
+                    // PASO 1: elegir el nº de partes con chips (según platos).
+                    if (seleccionandoPartes) ...[
+                      const Text('¿En cuántas partes divido la cuenta?', style: TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ..._chipsPartes().map((n) => ChoiceChip(
+                            label: Text('$n partes'),
+                            selected: nPartesElegidas == n,
+                            onSelected: (_) => setStateDlg(() => _dividirEnPartes(n)),
+                          )),
+                          // Campo para ingresar otro número de partes.
+                          SizedBox(width: 150, child: TextField(
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Otro nº', isDense: true, border: OutlineInputBorder()),
+                            onSubmitted: (v) {
+                              final n = int.tryParse(v);
+                              if (n != null && n >= 2 && n <= 30) {
+                                setStateDlg(() => _dividirEnPartes(n));
+                              } else {
+                                _snack('Ingresa un número de partes válido (2-30).');
+                              }
+                            },
+                          )),
+                        ],
+                      ),
+                    ] else ...[
+                      const Text('Partes (monto + medio de pago):', style: TextStyle(fontWeight: FontWeight.w600)),
+                      if (_pendientePartes() > 0.01) ...[
+                        const SizedBox(height: 4),
+                        Text('Pendiente: ${money(_pendientePartes())} — paga cada parte para cerrar la cuenta.',
+                            style: const TextStyle(fontSize: 13, color: Colors.orange, fontWeight: FontWeight.w600)),
+                      ],
+                      const SizedBox(height: 8),
+                    ],
                     ...partes.asMap().entries.map((e) {
                       final i = e.key;
                       final p = e.value;
@@ -893,6 +1063,7 @@ class _PosSalesViewState extends State<PosSalesView> {
                                   Expanded(
                                     child: TextField(
                                       controller: p.montoCtrl,
+                                      enabled: !p.pagada,
                                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                       decoration: const InputDecoration(labelText: 'Monto', border: OutlineInputBorder(), isDense: true, prefixText: '\$'),
                                       onChanged: (v) {
@@ -913,7 +1084,7 @@ class _PosSalesViewState extends State<PosSalesView> {
                                       },
                                     ),
                                   ),
-                                  if (partes.length > 1) ...[
+                                  if (partes.length > 1 && !p.pagada) ...[
                                     const SizedBox(width: 8),
                                     IconButton(
                                       icon: const Icon(Icons.remove_circle, color: Colors.red),
@@ -925,7 +1096,7 @@ class _PosSalesViewState extends State<PosSalesView> {
                                   ],
                                 ],
                               ),
-                              if (esEfectivoParte) ...[
+                              if (esEfectivoParte && !p.pagada) ...[
                                 const SizedBox(height: 8),
                                 TextField(
                                   controller: p.entregaCtrl,
@@ -942,6 +1113,22 @@ class _PosSalesViewState extends State<PosSalesView> {
                                 else if (p.entrega > 0 && cambioParte < 0)
                                   Text('Falta dinero: ${money(-cambioParte)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
                               ],
+                              const SizedBox(height: 8),
+                              // Botón "Cobrar este pago": genera movimiento de
+                              // caja inmediato y marca la parte como pagada. La
+                              // cuenta se cierra con la última parte.
+                              if (p.pagada)
+                                Row(children: [
+                                  const Icon(Icons.check_circle, color: Colors.green, size: 20),
+                                  const SizedBox(width: 6),
+                                  const Expanded(child: Text('Parte pagada', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.green))),
+                                ])
+                              else
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.payments_outlined),
+                                  label: Text('Cobrar este pago (${money(p.monto)})'),
+                                  onPressed: () async { await _cobrarParte(i, ctx, setStateDlg); },
+                                ),
                             ],
                           ),
                         ),
@@ -1118,17 +1305,22 @@ class _PosSalesViewState extends State<PosSalesView> {
                   const SizedBox(height: 12),
                   Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
                     TextButton(onPressed: () => setStateDlg(() => dividiendo = false), child: const Text('Cancelar')),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      // El botón SIEMPRE está habilitado: al presionarlo,
-                      // _confirmarDivision valida con mensajes claros (suma con
-                      // tolerancia, medio de pago, efectivo recibido >= monto).
-                      // Antes se deshabilitaba en silencio (resta == 0 exacto de
-                      // doubles + condiciones) sin explicar al usuario QUÉ falta
-                      // — regla de Enrique: acción bloqueada debe avisar porqué.
-                      onPressed: () => _confirmarDivision(ctx),
-                      child: const Text('Cobrar dividido'),
-                    ),
+                    // En modo "por montos" (parte a parte) el cobro se hace con
+                    // el botón de cada parte; el botón global solo aplica al modo
+                    // "por ítems" (que sí razona la división como un todo).
+                    if (modoDivision == 1) ...[
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        // El botón SIEMPRE está habilitado: al presionarlo,
+                        // _confirmarDivision valida con mensajes claros (suma con
+                        // tolerancia, medio de pago, efectivo recibido >= monto).
+                        // Antes se deshabilitaba en silencio (resta == 0 exacto de
+                        // doubles + condiciones) sin explicar al usuario QUÉ falta
+                        // — regla de Enrique: acción bloqueada debe avisar porqué.
+                        onPressed: () => _confirmarDivision(ctx),
+                        child: const Text('Cobrar dividido'),
+                      ),
+                    ],
                   ])),
                 ],
               ),
@@ -1139,8 +1331,14 @@ class _PosSalesViewState extends State<PosSalesView> {
     );
     
     if (confirmado == null) {
-      // Canceló el pago: la comanda ya se creó y está en cocina (pendiente de cobro).
-      _snack('Comanda enviada a cocina (cobro pendiente).');
+      // Puede ser: (a) canceló el pago sin completar, o (b) completó la cuenta
+      // cobrando la última parte (cuentaCompletada=true). En ambos casos se
+      // limpia la comanda; solo difiere el mensaje.
+      if (cuentaCompletada) {
+        _snack('Cuenta cobrada.');
+      } else {
+        _snack('Comanda enviada a cocina (cobro pendiente).');
+      }
       _limpiarComanda();
       await _refreshVivos();
       return;
@@ -2118,6 +2316,9 @@ class _PartePago {
   int? idFormaPago;
   double entrega;
   List<Map<String, dynamic>> items;
+  /// true = esta parte YA se cobró (movimiento de caja hecho). La cuenta se
+  /// cierra con la última parte pagada (no hay botón "cerrar cuenta").
+  bool pagada;
   final TextEditingController montoCtrl;
   final TextEditingController entregaCtrl;
   
@@ -2126,6 +2327,7 @@ class _PartePago {
     this.idFormaPago,
     this.entrega = 0,
     this.items = const [],
+    this.pagada = false,
   }) : montoCtrl = TextEditingController(text: monto.toStringAsFixed(0)),
        entregaCtrl = TextEditingController(text: entrega > 0 ? entrega.toStringAsFixed(0) : '');
        

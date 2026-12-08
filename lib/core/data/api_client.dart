@@ -1023,6 +1023,16 @@ class ApiClient {
     return _postAuth('/pedidos/$id/cobrar', body);
   }
 
+  /// Cobra UNA parte de la cuenta (pago incremental "parte a parte").
+  /// + Regla de negocio: el pedido se cierra solo al pagar la última parte (suma
+  ///   de pagos == total); si quedan pendientes, sigue 'abierta' y es retomable.
+  static Future<PostResult> pagarPartePedido(int id, double monto, int? idFormaPago) async {
+    return _postAuth('/pedidos/$id/pagar', {
+      'monto': monto,
+      if (idFormaPago != null) 'id_forma_pago': idFormaPago,
+    });
+  }
+
   static Future<PostResult> entregarPedido(int id) async {
     return _postAuth('/pedidos/$id/entregar', const {});
   }
