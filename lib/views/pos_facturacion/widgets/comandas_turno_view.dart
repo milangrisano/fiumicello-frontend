@@ -179,7 +179,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
           '${celda(_fecha(v['fecha']))};'
           '${celda(_hora(v['fecha']))};'
           '${celda(mesa)};'
-          '${celda('${v['forma_pago_nombre'] ?? ''}')};'
+          '${celda(_medioPago(v))};'
           '${celda(items)};'
           '${_num(v['total']).toStringAsFixed(2).replaceAll('.', ',')};'
           '${celda(estado)}\n');
@@ -222,6 +222,22 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
       final tam = it['tamanio'] != null ? ' (${it['tamanio']})' : '';
       return '$cant×$nombre$tam';
     }).join(', ');
+  }
+
+  /// Medio(s) de pago de una venta: prioriza pagos_detalle (medios REALES,
+  /// incluida división de cuenta con varios medios) y cae al snapshot
+  /// forma_pago_nombre de la venta. Devuelve '' si no hay ninguno.
+  String _medioPago(Map<String, dynamic> v) {
+    final detalle = v['pagos_detalle'];
+    if (detalle is List && detalle.isNotEmpty) {
+      final medios = detalle.map((p) {
+        final m = p is Map ? p : const <String, dynamic>{};
+        final nombre = m['medio']?.toString() ?? '';
+        return nombre;
+      }).where((n) => n.isNotEmpty).toSet().toList();
+      if (medios.isNotEmpty) return medios.join(' + ');
+    }
+    return v['forma_pago_nombre']?.toString().trim() ?? '';
   }
 
   @override
@@ -436,7 +452,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                               if (v['escenario'] != null && v['escenario'] != 'mesa') '${v['escenario']}',
                                             ].where((e) => e.isNotEmpty).join('\n'),
                                           ),
-                                          _celda(cs, '${v['forma_pago_nombre'] ?? '—'}'),
+                                          _celda(cs, _medioPago(v).isEmpty ? '—' : _medioPago(v)),
                                           _celda(cs, _resumenItems((v['items'] as List? ?? []).cast<Map<String, dynamic>>())),
                                           _celda(cs, money(_num(v['total'])), alinear: true, negrita: true),
                                           if (tieneAcciones) _celdaAcciones(cs, v),
@@ -498,7 +514,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
             runSpacing: 4,
             children: [
               Text('Mesa: ${mesa.isEmpty ? '—' : mesa}', style: const TextStyle(fontSize: 13)),
-              Text('Pago: ${v['forma_pago_nombre'] ?? '—'}', style: const TextStyle(fontSize: 13)),
+              Text('Pago: ${_medioPago(v).isEmpty ? '—' : _medioPago(v)}', style: const TextStyle(fontSize: 13)),
               Text('Total: ${money(_num(v['total']))}',
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             ],
