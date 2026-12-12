@@ -922,7 +922,7 @@ class _PosSalesViewState extends State<PosSalesView> {
                             _snack('En efectivo, digita cuánto paga el cliente (recibido).');
                             return;
                           }
-                          Navigator.pop(ctx, {'pagos': null, 'propina': propinaInner});
+                          Navigator.pop(ctx, {'pagos': null, 'propina': propinaInner, 'id_forma_pago': formaSel});
                         },
                         child: const Text('Cobrar'),
                       ),
@@ -1347,10 +1347,16 @@ class _PosSalesViewState extends State<PosSalesView> {
     
     final pagos = confirmado['pagos'] as List<Map<String, dynamic>>?;
     final propina = (confirmado['propina'] as double?) ?? 0;
+    final idFormaSimple = confirmado['id_forma_pago'] as int?;
     
     // Cobrar el pedido
     setState(() {});
-    final r = await ApiClient.cobrarPedido(pedidoId, null, pagos: pagos);
+    // En el cobro SIMPLE (no dividido) se envía id_forma_pago (antes iba null
+    // siempre -> la venta quedaba sin medio de pago registrado). En el dividido
+    // se envía pagos[]. Fix 0.18.19.
+    final r = idFormaSimple != null && (pagos == null || pagos.isEmpty)
+        ? await ApiClient.cobrarPedido(pedidoId, idFormaSimple, pagos: null)
+        : await ApiClient.cobrarPedido(pedidoId, null, pagos: pagos);
     // Registrar propina si se indicó y el cobro fue exitoso.
     if (r.ok && propina > 0) {
       final hoy = DateTime.now().toIso8601String().split('T').first;
