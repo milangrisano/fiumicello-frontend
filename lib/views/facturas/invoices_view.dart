@@ -804,6 +804,7 @@ class _ComprobantesListState extends State<ComprobantesList> {
   @override
   void initState() {
     super.initState();
+    _future = _buildFuture(); // OBLIGATORIO: si no, el primer build lanza LateInitializationError
     RealtimeService.instance.conectar();
     // Refresca la lista de comprobantes en tiempo real: al crear un comprobante
     // nuevo o al actualizarse una factura (asignación/clasificación).
