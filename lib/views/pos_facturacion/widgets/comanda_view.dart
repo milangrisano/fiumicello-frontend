@@ -133,9 +133,12 @@ class ComandaView extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 // Borrar comanda como icono circular de basura (sin texto).
+                // SIEMPRE habilitado (regla Enrique: acción bloqueada avisa,
+                // no se deshabilita en gris). Si la comanda está vacía, el
+                // callback avisa el porqué con un snackbar.
                 IconButton(
                   tooltip: 'Borrar comanda',
-                  onPressed: items.isEmpty ? null : onBorrar,
+                  onPressed: onBorrar,
                   icon: const Icon(Icons.delete_outline),
                   style: IconButton.styleFrom(
                     backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -289,9 +292,10 @@ class ComandaView extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         // Borrar comanda como icono circular de basura (sin texto).
+                        // SIEMPRE habilitado (mismo criterio que el pie de PC).
                         IconButton(
                           tooltip: 'Borrar comanda',
-                          onPressed: items.isEmpty ? null : onBorrar,
+                          onPressed: onBorrar,
                           icon: const Icon(Icons.delete_outline),
                           style: IconButton.styleFrom(
                             backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,

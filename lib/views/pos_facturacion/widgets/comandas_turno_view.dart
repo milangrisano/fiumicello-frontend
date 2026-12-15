@@ -558,8 +558,12 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
 
   Widget _celdaAcciones(ColorScheme cs, Map<String, dynamic> v) {
     final anulada = v['anulada'] == true;
+    // Alinear con hasPermiso (incluye superadmin): quien puede anular (tiene
+    // ventas:eliminar) también ve el borrado definitivo. Antes dependía solo
+    // del rol literal 'superadmin' y con roles dinámicos el dueño (admin todos)
+    // no lo veía aunque tuviera el permiso.
     final puedeAnular = ApiClient.hasPermiso('ventas:eliminar');
-    final puedeBorrar = ApiClient.isSuperadmin;
+    final puedeBorrar = ApiClient.hasPermiso('ventas:eliminar');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(

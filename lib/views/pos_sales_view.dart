@@ -525,7 +525,14 @@ class _PosSalesViewState extends State<PosSalesView> {
   }
 
   /// Borra la comanda actual con confirmación (por si se tocó por error).
+  /// El botón de basura SIEMPRE está habilitado (regla Enrique: acción
+  /// bloqueada avisa, no se deshabilita en gris) — si no hay nada que borrar
+  /// se muestra el porqué.
   Future<void> _borrarComanda() async {
+    if (_comanda.isEmpty) {
+      _snack('La comanda está vacía: no hay productos para borrar.');
+      return;
+    }
     final ok = await _dialogConfirm('¿Borrar toda la comanda? Los productos seleccionados se eliminarán.');
     if (ok != true) return;
     setState(() {
