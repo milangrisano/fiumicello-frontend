@@ -117,6 +117,24 @@ class _CierreCajaViewState extends State<CierreCajaView> {
                   trailing: Text(money(_num(m['total']))),
                 ))),
             const Divider(),
+            // Compras del día: facturas de compra del día calendario del turno +
+            // egresos de caja del turno. Regla 2026-12-16: las 24h del día
+            // calendario son hábiles para las compras de ese turno.
+            const Text('Compras del día', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            ...((a['comprasDelDia'] as List? ?? []).map<Widget>((c) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${c['fuente'] == 'egreso' ? '🔻' : '🧾'} ${c['nombre']}'
+                    '${(c['detalle'] != null && (c['detalle'] as String).isNotEmpty) ? ' · ${c['detalle']}' : ''}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  trailing: Text(money(_num(c['monto']))),
+                ))),
+            if ((a['comprasDelDia'] as List? ?? []).isEmpty)
+              const Text('Sin compras registradas en el día.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            _fila('Total compras del día', money(_num(a['totalCompras'])), bold: true),
+            const Divider(),
             _fila('Efectivo inicial', money(_num(a['efectivoInicial']))),
             _fila('Ventas en efectivo', money(_num(a['ventasEfectivo']))),
             _fila('Propina en efectivo (sale)', '- ${money(_num(a['propinaEfectivo']))}'),
