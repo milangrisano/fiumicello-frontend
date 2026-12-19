@@ -386,39 +386,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                   ),
                 ),
               ),
-              // Resumen del turno: totales por medio de pago de las ventas
-              // mostradas (requerido por Enrique 2026-12-17 — aparece al final
-              // de las comandas del día en la pestaña Por Comanda).
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Resumen por medio de pago',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 6),
-                      ..._totalesPorMedio().entries.map((e) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 1),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(e.key, style: const TextStyle(fontSize: 14)),
-                                Text(money(e.value),
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                          )),
-                    ],
-                  ),
-                ),
-              ),
-                    Expanded(
+              Expanded(
                       child: _ventas.isEmpty
                           ? const Center(child: Text('No hay comandas en el período seleccionado.', style: TextStyle(color: Colors.grey)))
                           : LayoutBuilder(
@@ -428,17 +396,24 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                 if (c.maxWidth < 640) {
                                   return ListView.separated(
                                     padding: const EdgeInsets.all(12),
-                                    itemCount: _ventas.length,
+                                    itemCount: _ventas.length + 1,
                                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                                     itemBuilder: (context, i) {
-                                      return _cardComanda(cs, _ventas[i], tieneAcciones);
+                                      if (i < _ventas.length) {
+                                        return _cardComanda(cs, _ventas[i], tieneAcciones);
+                                      }
+                                      return _bloqueResumen(cs);
                                     },
                                   );
                                 }
-                                // PC: tabla original.
+                                // PC: tabla original + resumen por medio de pago
+                                // DEBAJO de todas las comandas.
                                 return SingleChildScrollView(
                                   padding: const EdgeInsets.all(12),
-                                  child: Table(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                  Table(
                                   border: TableBorder.all(color: cs.outlineVariant, width: 1),
                                   columnWidths: {
                                     0: const FlexColumnWidth(2.0),
@@ -492,6 +467,9 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                       ),
                                     // El total va FIJO bajo el selector de periodo.
                                   ],
+                                  ),
+                                  _bloqueResumen(cs),
+                                    ],
                                   ),
                                 );
                               },
@@ -705,6 +683,42 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim()) ?? 0.0;
     return 0.0;
+  }
+
+  /// Bloque "Resumen por medio de pago": totales por tipo de pago de las
+  /// ventas visibles, con el mismo estilo destacado del TOTAL (requerido por
+  /// Enrique — aparece DEBAJO de todas las comandas del día).
+  Widget _bloqueResumen(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      child: Container(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Resumen por medio de pago',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            ..._totalesPorMedio().entries.map((e) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(e.key, style: const TextStyle(fontSize: 14)),
+                      Text(money(e.value),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                )),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Totales por medio de pago de las ventas visibles (excluye anuladas),
