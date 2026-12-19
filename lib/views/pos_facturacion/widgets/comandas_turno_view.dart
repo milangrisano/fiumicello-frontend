@@ -709,7 +709,9 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
           ),
         );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      // El margen HORIZONTAL lo aporta el ListView/scroll (12px) como al resto
+      // de las comandas; aquí solo separación vertical -> ancho uniforme.
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 0),
       child: Container(
         decoration: BoxDecoration(
           color: cs.surface,
