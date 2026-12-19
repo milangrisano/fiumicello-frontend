@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' show HTMLAnchorElement, document;
 import '../../../core/data/api_client.dart';
@@ -685,36 +686,71 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
     return 0.0;
   }
 
-  /// Bloque "Resumen por medio de pago": totales por tipo de pago de las
-  /// ventas visibles, con el mismo estilo destacado del TOTAL (requerido por
-  /// Enrique — aparece DEBAJO de todas las comandas del día).
+  /// Bloque "Resumen por medio de pago" (diseño Ledger aprobado por Enrique,
+  /// paleta Maratea): recuadro ancho completo con margen, filas Medio/Total/%,
+  /// TOTAL con líneas terracota sólidas arriba y abajo. DEBAJO de las comandas.
   Widget _bloqueResumen(ColorScheme cs) {
+    final terracota = cs.primary; // #C65D3B en tema light
+    final medios = _totalesPorMedio();
+    final nComandas = _ventas.where((v) => v['anulada'] != true).length;
+    final totalMedios = medios.values.fold(0.0, (s, x) => s + x);
+    final pct = (double m) =>
+        totalMedios > 0 ? '${(m / totalMedios * 100).round()}%' : '0%';
+    Widget fila(String medio, double monto, String pct) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(medio, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+              Text(pct, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+              Text(money(monto),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
+            ],
+          ),
+        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
       child: Container(
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest,
+          color: cs.surface,
           border: Border.all(color: cs.outlineVariant),
           borderRadius: BorderRadius.circular(12),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Resumen por medio de pago',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            ..._totalesPorMedio().entries.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 1),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(e.key, style: const TextStyle(fontSize: 14)),
-                      Text(money(e.value),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                )),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Resumen por medio de pago',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text('$nComandas comandas',
+                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ...medios.entries.map((e) => fila(e.key, e.value, pct(e.value))),
+            // TOTAL: líneas terracota sólidas arriba y abajo (requisito Enrique).
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: terracota, width: 2),
+                  bottom: BorderSide(color: terracota, width: 2),
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('TOTAL', style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(money(totalMedios),
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: terracota, fontFeatures: const [FontFeature.tabularFigures()])),
+                ],
+              ),
+            ),
           ],
         ),
       ),
