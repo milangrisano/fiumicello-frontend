@@ -31,6 +31,8 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
   // muestran en la pestaña Por Comanda entre las ventas y el resumen de medios.
   List<Map<String, dynamic>> _compras = [];
   double _totalCompras = 0.0;
+  // Egresos del turno (para el arqueo Ventas − Egresos = Ganancia).
+  double _egresos = 0.0;
   late int _idx;
   // Selector de periodo: 'turno' (como antes), 'semana', 'mes' o 'rango' (calendario).
   String _modo = 'turno';
@@ -80,11 +82,13 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
       // calendario + egresos de caja). Regla: las 24h del día son hábiles.
       var compras = <Map<String, dynamic>>[];
       var totalCompras = 0.0;
+      var egresos = 0.0;
       final arq = await ApiClient.cajaArqueo(idTurno);
       if (arq.ok) {
         compras = (arq.data?['comprasDelDia'] as List? ?? [])
             .cast<Map<String, dynamic>>();
         totalCompras = _num(arq.data?['totalCompras']);
+        egresos = _num(arq.data?['egresos']);
       }
       if (!mounted) return;
       setState(() {
@@ -97,6 +101,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
               .fold(0.0, (s, v) => s + _num(v['total']));
           _compras = compras;
           _totalCompras = totalCompras;
+          _egresos = egresos;
           _error = null;
         } else {
           _error = r.message;
@@ -411,20 +416,27 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                 // PC: tabla.
                                 if (c.maxWidth < 640) {
                                   final hayCompras = _compras.isNotEmpty;
+                                  // Items post-ventas: compras, resumen y (en modo
+                                  // turno) ganancia.
+                                  final postVentas =
+                                      (hayCompras ? 1 : 0) + 1 + (_modo == 'turno' ? 1 : 0);
                                   return ListView.separated(
                                     padding: const EdgeInsets.all(12),
-                                    itemCount: _ventas.length + (hayCompras ? 2 : 1),
+                                    itemCount: _ventas.length + postVentas,
                                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                                     itemBuilder: (context, i) {
                                       if (i < _ventas.length) {
                                         return _cardComanda(cs, _ventas[i], tieneAcciones);
                                       }
-                                      // Después de las ventas: compras del día y
-                                      // luego resumen por medio de pago.
-                                      if (hayCompras && i == _ventas.length) {
-                                        return _bloqueCompras(cs);
+                                      final j = i - _ventas.length;
+                                      var k = 0;
+                                      if (hayCompras) {
+                                        if (j == k) return _bloqueCompras(cs);
+                                        k++;
                                       }
-                                      return _bloqueResumen(cs);
+                                      if (j == k) return _bloqueResumen(cs);
+                                      k++;
+                                      return _bloqueGanancia(cs);
                                     },
                                   );
                                 }
@@ -492,6 +504,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                   ),
                                   _bloqueCompras(cs),
                                   _bloqueResumen(cs),
+                                  if (_modo == 'turno') _bloqueGanancia(cs),
                                     ],
                                   ),
                                 );
@@ -773,6 +786,55 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
       ),
     );
   }
+
+  /// Arqueo del turno: Ventas − Egresos = Ganancias (decisión Enrique 2026-12-16).
+  /// Se muestra en la pestaña Por Comanda, debajo del resumen de medios, de modo
+  /// que sea consultable en cualquier turno (cerrado o no). Solo en modo turno.
+  Widget _bloqueGanancia(ColorScheme cs) {
+    final ventas = _totalMonto;
+    final ganancia = ventas - _egresos;
+    final hayVentas = _ventas.where((v) => v['anulada'] != true).isNotEmpty;
+    if (!hayVentas) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFFC65D3B), Color(0xFFB3502F), Color(0xFFC9A227)],
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _filaGan('Ventas del turno', money(ventas), color: const Color(0xFFF0D9A6)),
+            _filaGan('Egresos', '- ${money(_egresos)}', color: const Color(0xFFF0C2A8)),
+            const Divider(height: 14, color: Color(0x66FFFFFF)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('GANANCIA DEL TURNO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(money(ganancia), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filaGan(String label, String valor, {required Color color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
+            Text(valor, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
 
   /// Bloque "Resumen por medio de pago" (diseño Ledger aprobado por Enrique,
   /// paleta Maratea): recuadro ancho completo con margen, filas Medio/Total/%,
