@@ -1,3 +1,4 @@
+import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import '../../../core/data/api_client.dart';
 import '../../../core/utils/formatters.dart';
@@ -116,6 +117,37 @@ class _CierreCajaViewState extends State<CierreCajaView> {
                   title: Text('${m['medio']}'),
                   trailing: Text(money(_num(m['total']))),
                 ))),
+            // Arqueo del turno: Ventas − Egresos = Ganancias (decisión Enrique).
+            // totalVentas = suma de porMedio; egresos los trae el arqueo.
+            if (a['porMedio'] is List && (a['porMedio'] as List).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [Color(0xFFC65D3B), Color(0xFFB3502F), Color(0xFFC9A227)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _filaArqueo('Ventas del turno', money(_totalVentas( a)), color: const Color(0xFFF0D9A6)),
+                      _filaArqueo('Egresos', '- ${money(_num(a['egresos']))}', color: const Color(0xFFF0C2A8)),
+                      const Divider(height: 14, color: Color(0x66FFFFFF)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('GANANCIA DEL TURNO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                          Text(money(_totalVentas(a) - _num(a['egresos'])), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             const Divider(),
             _fila('Efectivo inicial', money(_num(a['efectivoInicial']))),
             _fila('Ventas en efectivo', money(_num(a['ventasEfectivo']))),
@@ -271,5 +303,29 @@ class _CierreCajaViewState extends State<CierreCajaView> {
           Text(label, style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null),
           Text(valor, style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null),
         ]),
+      );
+
+  /// Total de ventas del turno = suma de los medios de pago (porMedio).
+  double _totalVentas(Map<String, dynamic> a) {
+    final medios = a['porMedio'] as List? ?? [];
+    return medios.fold(0.0, (s, m) => s + _num((m as Map)['total']));
+  }
+
+  /// Fila para el bloque resaltado de arqueo (sobre degradado terracota).
+  Widget _filaArqueo(String label, String valor, {required Color color}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
+            Text(valor,
+                style: TextStyle(
+                    color: color,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+        ),
       );
 }
