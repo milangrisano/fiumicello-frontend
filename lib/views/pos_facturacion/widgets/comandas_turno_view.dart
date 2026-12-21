@@ -28,6 +28,10 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
   String? _error;
   List<Map<String, dynamic>> _ventas = [];
   double _totalMonto = 0.0;
+  // Compras del día (arqueo del turno): facturas de compra + egresos. Se
+  // muestran en la pestaña Por Comanda entre las ventas y el resumen de medios.
+  List<Map<String, dynamic>> _compras = [];
+  double _totalCompras = 0.0;
   late int _idx;
   // Selector de periodo: 'turno' (como antes), 'semana', 'mes' o 'rango' (calendario).
   String _modo = 'turno';
@@ -73,6 +77,16 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
     if (_modo == 'turno') {
       final idTurno = _turnoAct['id'] as int;
       final r = await ApiClient.obtenerVentasTurno(idTurno);
+      // Compras del día: las trae el arqueo del turno (facturas del día
+      // calendario + egresos de caja). Regla: las 24h del día son hábiles.
+      var compras = <Map<String, dynamic>>[];
+      var totalCompras = 0.0;
+      final arq = await ApiClient.cajaArqueo(idTurno);
+      if (arq.ok) {
+        compras = (arq.data?['comprasDelDia'] as List? ?? [])
+            .cast<Map<String, dynamic>>();
+        totalCompras = _num(arq.data?['totalCompras']);
+      }
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -82,6 +96,8 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
           _totalMonto = lista
               .where((v) => v['anulada'] != true)
               .fold(0.0, (s, v) => s + _num(v['total']));
+          _compras = compras;
+          _totalCompras = totalCompras;
           _error = null;
         } else {
           _error = r.message;
@@ -395,13 +411,19 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                 // Móvil / tablet angosta: tarjetas apiladas (legible).
                                 // PC: tabla.
                                 if (c.maxWidth < 640) {
+                                  final hayCompras = _compras.isNotEmpty;
                                   return ListView.separated(
                                     padding: const EdgeInsets.all(12),
-                                    itemCount: _ventas.length + 1,
+                                    itemCount: _ventas.length + (hayCompras ? 2 : 1),
                                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                                     itemBuilder: (context, i) {
                                       if (i < _ventas.length) {
                                         return _cardComanda(cs, _ventas[i], tieneAcciones);
+                                      }
+                                      // Después de las ventas: compras del día y
+                                      // luego resumen por medio de pago.
+                                      if (hayCompras && i == _ventas.length) {
+                                        return _bloqueCompras(cs);
                                       }
                                       return _bloqueResumen(cs);
                                     },
@@ -469,6 +491,7 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
                                     // El total va FIJO bajo el selector de periodo.
                                   ],
                                   ),
+                                  _bloqueCompras(cs),
                                   _bloqueResumen(cs),
                                     ],
                                   ),
@@ -684,6 +707,72 @@ class _ComandasTurnoViewState extends State<ComandasTurnoView> {
     if (v is num) return v.toDouble();
     if (v is String) return double.tryParse(v.trim()) ?? 0.0;
     return 0.0;
+  }
+
+  /// Bloque "Compras del día": facturas de compra (proveedor) del día
+  /// calendario del turno + egresos de caja. Va entre las ventas y el resumen
+  /// de medios de pago en la pestaña Por Comanda (decisión Enrique 2026-12-16).
+  Widget _bloqueCompras(ColorScheme cs) {
+    if (_compras.isEmpty) return const SizedBox.shrink();
+    Widget fila(Map c) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  '${c['fuente'] == 'egreso' ? '🔻' : '🧾'} ${c['nombre']}'
+                  '${(c['detalle'] != null && (c['detalle'] as String).isNotEmpty) ? ' · ${c['detalle']}' : ''}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              Text(money(_num(c['monto'])),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Compras del día',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text('${_compras.length} registros',
+                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ..._compras.map(fila),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Total compras del día',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text(money(_totalCompras),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Bloque "Resumen por medio de pago" (diseño Ledger aprobado por Enrique,
